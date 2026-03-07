@@ -1,0 +1,27 @@
+# Go binaries and build artifacts
+*.exe
+*.out
+bin/
+dist/
+
+# Go module download cache
+vendor/
+
+# Test coverage
+*.coverprofile
+coverage.html
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+
+# Proto generated files (committed separately after generation)
+# *.pb.go
+
+# InfluxDB local data (if running locally for testing)
+influxdb-data/
