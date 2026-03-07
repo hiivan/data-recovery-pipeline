@@ -1,0 +1,279 @@
+{
+  "project_name": "data-recovery-pipeline",
+  "version": 1,
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Create project directory structure",
+      "description": "Create all required directories for the project layout:\n  cmd/server/\n  internal/fetcher/\n  internal/detector/\n  internal/repair/\n  internal/metrics/\n  internal/pipeline/\n  proto/recovery/v1/\n  api/grpc/\n  config/\n  bin/  (for build output)\n\nThe go.mod file already exists (module: github.com/ivanang/data-recovery-pipeline, Go 1.26). Do not re-initialise it. Just ensure the directory tree above is present (use empty .gitkeep files if needed to create empty dirs).",
+      "status": "in_progress",
+      "dependencies": [],
+      "attempts": 1,
+      "max_attempts": 3,
+      "blocked": false
+    },
+    {
+      "id": "T2",
+      "title": "Add all key dependencies to go.mod",
+      "description": "Run `go get` to add the following dependencies so they appear in go.mod and go.sum:\n  - github.com/influxdata/influxdb-client-go/v2\n  - google.golang.org/grpc\n  - google.golang.org/protobuf\n  - github.com/joho/godotenv\n\nDo NOT use any `replace` directives. All packages must be real published packages. Run `go mod tidy` afterwards to clean up.",
+      "status": "pending",
+      "dependencies": [
+        "T1"
+      ],
+      "attempts": 0,
+      "max_attempts": 3,
+      "blocked": false
+    },
+    {
+      "id": "T3",
+      "title": "Create config package",
+      "description": "Create `config/config.go` with:\n  - Package doc comment: explain this package centralises all runtime configuration and why environment variables are preferred over hard-coded values.\n  - A `Config` struct with fields: InfluxURL (string), InfluxToken (string), InfluxOrg (string), GRPCPort (int) each annotated with an inline comment showing the env var name and default value.\n  - A `Load() (*Config, error)` function that reads values from environment variables using os.Getenv, falling back to the listed defaults. Optionally loads a .env file via github.com/joho/godotenv if present (use godotenv.Load and ignore file-not-found errors).\n  - A `// NOTE:` comment in Load() explaining why defaults are hardcoded rather than requiring the operator to set every variable (developer ergonomics, local dev ease).",
+      "status": "pending",
+      "dependencies": [
+        "T2"
+      ],
+      "attempts": 0,
+      "max_attempts": 3,
+      "blocked": false
+    },
+    {
+      "id": "T4",
+      "title": "Write proto/recovery/v1/recovery.proto",
+      "description": "Create `proto/recovery/v1/recovery.proto` with exactly the schema from the spec:\n\nsyntax = \"proto3\";\npackage recovery.v1;\noption go_package = \"github.com/ivanang/data-recovery-pipeline/api/grpc/pb\";\n\nImport google/protobuf/timestamp.proto.\n\nDefine service RecoveryService with three RPCs:\n  - RunPipeline(RunPipelineRequest) returns (RunPipelineResponse)\n  - ListAlgorithms(ListAlgorithmsRequest) returns (ListAlgorithmsResponse)\n  - GetHealth(HealthRequest) returns (HealthResponse)\n\nMessage definitions (field numbers as in spec):\n  RunPipelineRequest: bucket(1), measurement(2), start_time(3), end_time(4), expected_interval_seconds(5), algorithm_name(6), z_score_threshold(7)\n  RunPipelineResponse: original_point_count(1), gap_count(2), patched_point_count(3), var_95(4), volatility_series(5 repeated MetricPoint)\n  MetricPoint: timestamp(1), value(2)\n  ListAlgorithmsRequest: empty\n  ListAlgorithmsResponse: algorithm_names(1 repeated string)\n  HealthRequest: empty\n  HealthResponse: status(1)\n\nAdd a comment block at the top of the file explaining what Protocol Buffers are and why they are used for service contracts (language-agnostic, versioned, efficient serialisation).",
+      "status": "pending",
+      "dependencies": [
+        "T1"
+      ],
+      "attempts": 0,
+      "max_attempts": 3,
+      "blocked": false
+    },
+    {
+      "id": "T5",
+      "title": "Create Makefile with proto generation target",
+      "description": "Create `Makefile` with the following targets:\n  - `proto`: runs protoc to generate Go files from proto/recovery/v1/recovery.proto into api/grpc/pb/. Command: protoc --go_out=. --go_opt=paths=source_relative --go-grpc_out=. --go-grpc_opt=paths=source_relative proto/recovery/v1/recovery.proto\n  - `build`: compiles the server binary: go build -o bin/server ./cmd/server\n  - `test`: go test ./... -race\n  - `run`: $(MAKE) build && ./bin/server\n\nAdd a comment above each target briefly explaining what it does. Also create the `api/grpc/pb/` directory (with a .gitkeep) so protoc has a destination.\n\nThen run `make proto` to generate the actual .pb.go and _grpc.pb.go files and commit them to the repo (i.e., do not .gitignore them). If protoc is not installed, add a clear error message in the Makefile and document this in a TODO comment.",
+      "status": "pending",
+      "dependencies": [
+        "T4"
+      ],
+      "attempts": 0,
+      "max_attempts": 3,
+      "blocked": false
+    },
+    {
+      "id": "T6",
+      "title": "Create fetcher package with DataPoint and Fetcher interface",
+      "description": "Create `internal/fetcher/fetcher.go` with:\n\n1. Package doc comment at the top: explain Layer 1's role (fetching raw time-series data from InfluxDB) and how it fits into the overall pipeline architecture.\n\n2. The central DataPoint struct:\n```go\ntype DataPoint struct {\n    Timestamp time.Time\n    Value     float64\n    Tags      map[string]string  // e.g., {\"asset\": \"BTC\", \"metric\": \"price\"}\n    IsGap     bool               // set true by detector when value is missing\n}\n```\nAdd a Go doc comment explaining each field.\n\n3. The Fetcher interface:\n```go\ntype Fetcher interface {\n    Fetch(ctx context.Context, bucket, measurement string, start, end time.Time) ([]DataPoint, error)\n}\n```\nAdd a `// NOTE:` comment explaining why an interface is used here (testability \u2014 MockFetcher can satisfy it without a live DB; swappability \u2014 a different time-series DB could be plugged in later).",
+      "status": "pending",
+      "dependencies": [
+        "T2"
+      ],
+      "attempts": 0,
+      "max_attempts": 3,
+      "blocked": false
+    },
+    {
+      "id": "T7",
+      "title": "Implement InfluxFetcher in fetcher package",
+      "description": "Add to `internal/fetcher/fetcher.go` (same file as T6):\n\n1. An `InfluxFetcher` struct that holds an influxdb2 client and config fields (URL, Token, Org). Add a constructor `NewInfluxFetcher(url, token, org string) *InfluxFetcher`.\n\n2. Implement the `Fetch` method on `InfluxFetcher` using the InfluxDB Go client (github.com/influxdata/influxdb-client-go/v2). Build a Flux query to select the measurement within [start, end]. Parse the query results into []DataPoint. Add inline comments explaining each step of the Flux query construction.\n\n3. Implement `FetchStream(ctx context.Context, bucket, measurement string, start, end time.Time) (<-chan DataPoint, <-chan error)`. Launch a background goroutine that streams results row-by-row and sends them to the data channel. On any error, send the error to the error channel and close both channels. Add a `// NOTE:` comment explaining why a separate error channel is used (makes errors explicit and testable; closing silently would hide problems from the caller). Add a `// TODO: internship-exercise \u2014 implement write-back to InfluxDB after repair` comment.",
+      "status": "pending",
+      "dependencies": [
+        "T6"
+      ],
+      "attempts": 0,
+      "max_attempts": 3,
+      "blocked": false
+    },
+    {
+      "id": "T8",
+      "title": "Implement MockFetcher in fetcher package",
+      "description": "Add a `MockFetcher` to `internal/fetcher/fetcher.go` (same file as T7). MockFetcher must be exported from the package so tests and other packages can use it without a live InfluxDB.\n\nImplementation:\n- `MockFetcher` struct with a `Points []DataPoint` field that callers pre-populate.\n- `Fetch` method returns `m.Points, nil` regardless of the time range arguments.\n- Add a doc comment explaining that MockFetcher exists to make unit tests self-contained and fast (no external infrastructure needed).\n- Add a `// NOTE:` comment explaining the pattern: by satisfying the same Fetcher interface, MockFetcher can be swapped in anywhere InfluxFetcher is used \u2014 this is the 'dependency injection' pattern.\n\nAlso create `internal/fetcher/fetcher_test.go` with at least two tests:\n1. That MockFetcher.Fetch returns the pre-populated points.\n2. That MockFetcher satisfies the Fetcher interface at compile time (use a blank assignment: `var _ Fetcher = &MockFetcher{}`).\nInclude a comment above the tests explaining the table-driven test pattern even if these tests are not table-driven, to introduce the concept.",
+      "status": "pending",
+      "dependencies": [
+        "T7"
+      ],
+      "attempts": 0,
+      "max_attempts": 3,
+      "blocked": false
+    },
+    {
+      "id": "T9",
+      "title": "Create repair package with Algorithm interface and Registry",
+      "description": "Create `internal/repair/algorithm.go` with:\n\n1. Package doc comment: explain Layer 3's role (pluggable repair) and introduce the 'strategy pattern' \u2014 different algorithms can be swapped at runtime without changing the calling code.\n\n2. The Algorithm interface:\n```go\ntype Algorithm interface {\n    Name() string\n    Repair(points []fetcher.DataPoint) ([]fetcher.DataPoint, error)\n}\n```\nAdd a `// NOTE:` comment explaining why a Registry is used instead of a switch statement (open/closed principle: adding a new algorithm does not require modifying existing code).\n\n3. The Registry struct:\n```go\ntype Registry struct {\n    algorithms map[string]Algorithm\n}\nfunc NewRegistry() *Registry\nfunc (r *Registry) Register(a Algorithm)\nfunc (r *Registry) Get(name string) (Algorithm, error)  // returns error if name not found\nfunc (r *Registry) Names() []string                      // returns all registered names\n```\nAdd doc comments on each method. Add a `// TODO: internship-exercise \u2014 add a new repair algorithm (e.g., SplineInterpolation) by implementing the Algorithm interface and calling registry.Register` comment.",
+      "status": "pending",
+      "dependencies": [
+        "T6"
+      ],
+      "attempts": 0,
+      "max_attempts": 3,
+      "blocked": false
+    },
+    {
+      "id": "T10",
+      "title": "Implement LinearInterpolation repair algorithm",
+      "description": "Create `internal/repair/linear.go`.\n\n`LinearInterpolation` struct implementing the `Algorithm` interface:\n- `Name()` returns `\"linear\"`.\n- `Repair(points []fetcher.DataPoint) ([]fetcher.DataPoint, error)`: iterates over the slice; when a run of consecutive gap points is found between two non-gap anchor points, fills each gap's Value by linearly interpolating between the anchor values proportional to the gap's position in the run. Sets `IsGap = false` on repaired points. Note: anomaly-flagged gap points retain their original Value on the struct (set by DetectAnomalies), but Repair must overwrite it with the interpolated value and clear IsGap.\n\nAdd a comment block above the function explaining linear interpolation in plain English (suitable for a beginner): 'if point A has value 10 and point B has value 20, and there is one gap between them, the gap gets value 15 \u2014 the midpoint'.\n\nEdge cases to handle and document with comments:\n- Gap at the start of the series (no left anchor): leave as-is (cannot interpolate without a left anchor), add a comment explaining why.\n- Gap at the end of the series (no right anchor): leave as-is, same reason.\n- Return an error if points slice is nil.",
+      "status": "pending",
+      "dependencies": [
+        "T9"
+      ],
+      "attempts": 0,
+      "max_attempts": 3,
+      "blocked": false
+    },
+    {
+      "id": "T11",
+      "title": "Implement MeanSubstitution repair algorithm",
+      "description": "Create `internal/repair/mean.go`.\n\n`MeanSubstitution` struct implementing the `Algorithm` interface:\n- `Name()` returns `\"mean\"`.\n- `Repair(points []fetcher.DataPoint) ([]fetcher.DataPoint, error)`: first computes the mean of all non-gap DataPoint.Value values, then sets every gap point's Value to this mean and sets IsGap = false.\n\nAdd a comment block explaining mean substitution in plain English: 'replace every missing value with the average of the known values \u2014 simple but can distort variance'.\n\nEdge cases:\n- If all points are gaps (no non-gap values to average), return an error with a descriptive message.\n- Return an error if points slice is nil.",
+      "status": "pending",
+      "dependencies": [
+        "T9"
+      ],
+      "attempts": 0,
+      "max_attempts": 3,
+      "blocked": false
+    },
+    {
+      "id": "T12",
+      "title": "Implement ForwardFill repair algorithm",
+      "description": "Create `internal/repair/forwardfill.go`.\n\n`ForwardFill` struct implementing the `Algorithm` interface:\n- `Name()` returns `\"forwardfill\"`.\n- `Repair(points []fetcher.DataPoint) ([]fetcher.DataPoint, error)`: walks the slice left-to-right, tracking the last observed non-gap value. When a gap is encountered, copy the last observed value into it and set IsGap = false.\n\nAdd a comment block explaining forward-fill: 'carry the last known value forward into gaps \u2014 common in financial time series where prices do not change if no trade occurred'.\n\nEdge cases:\n- If the series starts with one or more gaps (no preceding value to carry forward), leave those leading gaps as-is and add a comment explaining why.\n- Return an error if points slice is nil.\n- Add a `// TODO: internship-exercise \u2014 implement BackwardFill by traversing the slice in reverse` comment.",
+      "status": "pending",
+      "dependencies": [
+        "T9"
+      ],
+      "attempts": 0,
+      "max_attempts": 3,
+      "blocked": false
+    },
+    {
+      "id": "T13",
+      "title": "Write repair package tests",
+      "description": "Create `internal/repair/repair_test.go` with table-driven tests for all three algorithms (LinearInterpolation, MeanSubstitution, ForwardFill).\n\nFor each algorithm write at minimum:\n- A test with no gaps (output equals input).\n- A test with a single gap in the middle.\n- A test with multiple consecutive gaps.\n- An edge-case test (e.g., gap at start/end, all-gaps slice).\n\nAt the top of the test file, add a comment block explaining the table-driven test pattern:\n  '// Table-driven tests define a slice of test cases (name, input, expected output).'\n  '// This pattern avoids repeating test boilerplate and makes it easy to add new cases.'\n\nAlso add a compile-time interface check for each algorithm:\n  var _ repair.Algorithm = &repair.LinearInterpolation{}\n  var _ repair.Algorithm = &repair.MeanSubstitution{}\n  var _ repair.Algorithm = &repair.ForwardFill{}",
+      "status": "pending",
+      "dependencies": [
+        "T10",
+        "T11",
+        "T12"
+      ],
+      "attempts": 0,
+      "max_attempts": 3,
+      "blocked": false
+    },
+    {
+      "id": "T14",
+      "title": "Create detector package with DetectGaps and DetectAnomalies",
+      "description": "Create `internal/detector/detector.go`.\n\n1. Package doc comment: explain Layer 2's role \u2014 scanning raw data for problems before handing it to the repair layer.\n\n2. `DetectGaps(points []DataPoint, expectedInterval time.Duration) []DataPoint`:\n   - Scans the sorted time series.\n   - When the gap between consecutive timestamps exceeds expectedInterval, inserts one `DataPoint{IsGap: true}` placeholder per missing interval. E.g., a 10-minute gap with expectedInterval=1min produces 9 placeholders each 1 minute apart.\n   - Add a comment explaining why uniform-cadence placeholders are important for the repair algorithms (linear interpolation needs evenly-spaced slots).\n\n3. `DetectAnomalies(points []DataPoint, zScoreThreshold float64) []DataPoint`:\n   - Uses a rolling mean with window size 20.\n   - For the first 19 points, use a shrinking window (compute mean and std-dev over however many points are available so far). Add a comment explaining the shrinking window strategy and why skipping early points would hide bugs.\n   - If a point's value deviates more than zScoreThreshold standard deviations from the rolling mean, mark it IsGap=true.\n   - Add a comment block explaining z-score in plain English: 'measures how many standard deviations a value is from the average \u2014 a z-score of 3 means the value is 3 standard deviations away, which is unusual'.\n   - Add a `// TODO: internship-exercise \u2014 make window size configurable via a parameter` comment.",
+      "status": "pending",
+      "dependencies": [
+        "T6"
+      ],
+      "attempts": 0,
+      "max_attempts": 3,
+      "blocked": false
+    },
+    {
+      "id": "T15",
+      "title": "Write detector package tests",
+      "description": "Create `internal/detector/detector_test.go` with table-driven tests covering:\n\nFor DetectGaps:\n- No gaps (consecutive timestamps at exactly expectedInterval apart).\n- Single gap (one missing interval).\n- Multiple consecutive gaps (e.g., a 5-interval gap produces 4 placeholders).\n- Verify placeholder timestamps are evenly spaced.\n\nFor DetectAnomalies:\n- Series with no anomalies (all values within threshold).\n- Series with one obvious spike.\n- Series shorter than 20 points (verifies shrinking-window path).\n\nInclude the table-driven test pattern comment at the top of the file.",
+      "status": "pending",
+      "dependencies": [
+        "T14"
+      ],
+      "attempts": 0,
+      "max_attempts": 3,
+      "blocked": false
+    },
+    {
+      "id": "T16",
+      "title": "Create metrics engine with RollingVolatility and HistoricalVaR",
+      "description": "Create `internal/metrics/engine.go`.\n\n1. Package doc comment: explain Layer 4's role \u2014 computing risk metrics on the repaired data.\n\n2. `type Engine struct{}` with two methods:\n\n`RollingVolatility(points []fetcher.DataPoint, windowSize int) []fetcher.DataPoint`:\n- For each window of `windowSize` consecutive non-gap values, compute the standard deviation of their values and annualise it using the 252 trading-day convention: multiply by sqrt(252). Add a comment explaining this convention: '252 is the standard number of trading days in a year; multiplying by its square root scales daily volatility to an annual figure'.\n- Return a DataPoint at the window's final timestamp with Value = annualised std-dev.\n- Add a comment block above the function explaining rolling volatility: 'instead of one global number, we compute volatility for each rolling window, so we can see how risk changes over time'.\n\n`HistoricalVaR(points []fetcher.DataPoint, confidenceLevel float64) (float64, error)`:\n- Compute daily log returns from consecutive non-gap values.\n- Sort the returns and return the return at the (1-confidenceLevel) percentile as a positive loss number.\n- Add a comment block explaining historical VaR: 'with 95% confidence, our loss will not exceed this value on a given day'.\n- Return an error if fewer than 2 non-gap points (cannot compute returns).\n- Add a `// TODO: internship-exercise \u2014 add parametric VaR (assumes normal distribution) as a second method` comment.",
+      "status": "pending",
+      "dependencies": [
+        "T6"
+      ],
+      "attempts": 0,
+      "max_attempts": 3,
+      "blocked": false
+    },
+    {
+      "id": "T17",
+      "title": "Write metrics engine tests",
+      "description": "Create `internal/metrics/engine_test.go` with table-driven tests:\n\nFor RollingVolatility:\n- A flat series (all same value) should produce volatility \u2248 0.\n- A known series where the expected rolling std-dev can be computed by hand (include the expected value in a comment).\n- windowSize larger than the series length (should return empty slice or handle gracefully \u2014 document the chosen behaviour in a comment).\n\nFor HistoricalVaR:\n- A series with known returns where the 95th percentile loss is predictable.\n- A series with fewer than 2 points (should return an error).\n\nInclude the table-driven test pattern comment at the top.",
+      "status": "pending",
+      "dependencies": [
+        "T16"
+      ],
+      "attempts": 0,
+      "max_attempts": 3,
+      "blocked": false
+    },
+    {
+      "id": "T18",
+      "title": "Create pipeline orchestrator",
+      "description": "Create `internal/pipeline/pipeline.go`.\n\n1. Package doc comment: explain that this package is the 'conductor' \u2014 it wires together all the other layers in the correct order.\n\n2. Define the structs exactly as in the spec:\n```go\ntype Pipeline struct {\n    Fetcher   fetcher.Fetcher\n    Algorithm repair.Algorithm\n    Engine    metrics.Engine\n}\ntype RunConfig struct {\n    Bucket, Measurement      string\n    Start, End               time.Time\n    ExpectedInterval         time.Duration\n    ZScoreThreshold          float64\n}\ntype Result struct {\n    Original   []fetcher.DataPoint\n    GapCount   int                 // combined count of IsGap=true points after both detectors ran, before repair\n    Patched    []fetcher.DataPoint\n    Volatility []fetcher.DataPoint\n    VaR        float64\n}\n```\n\n3. Implement `Run(ctx context.Context, cfg RunConfig) (*Result, error)` orchestrating steps in this fixed order:\n   1. Fetch raw data.\n   2. DetectGaps on the raw data (inserts structural placeholder points).\n   3. DetectAnomalies on the output of DetectGaps (anomaly scan happens after structural gaps are already present).\n   4. Repair using the chosen algorithm.\n   5. RollingVolatility(windowSize=20) then HistoricalVaR(confidenceLevel=0.95) on the patched data.\n\nAdd a `// NOTE:` comment on the Pipeline struct explaining dependency injection: 'by accepting interfaces as fields, Pipeline does not depend on concrete types \u2014 tests can inject MockFetcher and a fake algorithm'.\n\nAdd a `// NOTE:` comment on the ordering in Run explaining why DetectGaps runs before DetectAnomalies: 'structural placeholders are inserted first so the anomaly detector sees a uniform-cadence series'.\n\nAdd a `// TODO: internship-exercise \u2014 add streaming gRPC response so partial results are returned as each step completes` comment.",
+      "status": "pending",
+      "dependencies": [
+        "T8",
+        "T9",
+        "T14",
+        "T16"
+      ],
+      "attempts": 0,
+      "max_attempts": 3,
+      "blocked": false
+    },
+    {
+      "id": "T19",
+      "title": "Implement gRPC server",
+      "description": "Create `api/grpc/server.go`.\n\n1. Package doc comment: explain this is the network boundary \u2014 it translates gRPC requests into pipeline calls and serialises results back to protobuf messages.\n\n2. Define a `Server` struct that holds a `*pipeline.Pipeline` and a `*repair.Registry`.\n\n3. Implement all three RPC methods from the generated pb package:\n\n`RunPipeline`: convert RunPipelineRequest fields to RunConfig, call pipeline.Run, convert Result to RunPipelineResponse:\n  - original_point_count = len(Result.Original)\n  - gap_count = number of DataPoints with IsGap=true across the combined detector output (i.e. after both DetectGaps and DetectAnomalies ran \u2014 count points in Result.Patched where IsGap was true before repair, or track this separately in the pipeline). The simplest approach: count DataPoints with IsGap=true in the slice returned after detection but before repair; store a GapCount field on Result if needed.\n  - patched_point_count = len(Result.Patched)\n  - var_95 from Result.VaR\n  - volatility_series maps []DataPoint to []MetricPoint using protobuf Timestamp.\n\n`ListAlgorithms`: call registry.Names() and return them in ListAlgorithmsResponse.\n\n`GetHealth`: return HealthResponse{Status: \"ok\"}.\n\nAdd inline comments explaining proto timestamp conversion (timestamppb.New(t)) since this is a common source of confusion for beginners.\n\nNote: this file depends on the generated pb files from T5. If proto generation was skipped, add a build tag or clear TODO noting the dependency.",
+      "status": "pending",
+      "dependencies": [
+        "T5",
+        "T18"
+      ],
+      "attempts": 0,
+      "max_attempts": 3,
+      "blocked": false
+    },
+    {
+      "id": "T20",
+      "title": "Create main.go server entry point",
+      "description": "Create `cmd/server/main.go`.\n\nThe main function should:\n1. Call config.Load() to read configuration.\n2. Create a repair.Registry and register all three algorithms (LinearInterpolation, MeanSubstitution, ForwardFill).\n3. Create an InfluxFetcher using config values.\n4. Choose a default algorithm from the registry (e.g., 'linear') \u2014 the gRPC layer overrides this per-request, but Pipeline needs an Algorithm field.\n5. Create a pipeline.Pipeline with the fetcher, default algorithm, and a metrics.Engine.\n6. Create a net.Listener on config.GRPCPort.\n7. Create a grpc.Server and register the RecoveryService implementation.\n8. Log a startup message ('gRPC server listening on :<port>') and call grpcServer.Serve(listener).\n\nAdd a `// NOTE:` comment explaining the wiring pattern (dependency injection at the composition root): 'main.go is the only place that knows about concrete types; everything else depends on interfaces'.\n\nUse `log.Fatalf` for startup errors so the process exits with a non-zero code and a clear message.",
+      "status": "pending",
+      "dependencies": [
+        "T3",
+        "T19"
+      ],
+      "attempts": 0,
+      "max_attempts": 3,
+      "blocked": false
+    },
+    {
+      "id": "T21",
+      "title": "Complete Makefile with build, test, run targets",
+      "description": "Update the `Makefile` created in T5 to ensure all four targets work correctly end-to-end:\n\n- `make proto`: already added in T5; verify it still works.\n- `make build`: go build -o bin/server ./cmd/server \u2014 verify this compiles cleanly after all packages are in place.\n- `make test`: go test ./... -race \u2014 all tests must pass with zero failures and no data races.\n- `make run`: runs $(MAKE) build && ./bin/server.\n\nAdd a `.PHONY` declaration for all targets. Add a default target (`all: build`) at the top.\n\nIf `make test` reveals any compilation errors or test failures, fix them before marking this task complete.",
+      "status": "pending",
+      "dependencies": [
+        "T5",
+        "T20",
+        "T13",
+        "T15",
+        "T17"
+      ],
+      "attempts": 0,
+      "max_attempts": 3,
+      "blocked": false
+    },
+    {
+      "id": "T22",
+      "title": "Write README.md with setup and architecture guide",
+      "description": "Create `README.md` with the following sections (as specified in the spec):\n\n1. **Project overview** \u2014 one paragraph describing what the pipeline does, followed by an ASCII architecture diagram showing the 5 layers (Fetcher \u2192 Detector \u2192 Repair \u2192 Metrics \u2192 Pipeline/gRPC).\n\n2. **Prerequisites** \u2014 Go 1.26+, InfluxDB (optional for tests), protoc + protoc-gen-go + protoc-gen-go-grpc.\n\n3. **How to run** \u2014 two subsections:\n   a. Without live InfluxDB: `make test` (uses MockFetcher).\n   b. With live InfluxDB: set env vars (INFLUX_URL, INFLUX_TOKEN, INFLUX_ORG), then `make run`.\n\n4. **How to call gRPC endpoints** \u2014 three `grpcurl` examples: RunPipeline, ListAlgorithms, GetHealth. Include example JSON payloads.\n\n5. **How to add a new repair algorithm** \u2014 step-by-step: (a) create a new file in internal/repair/, (b) implement the Algorithm interface, (c) call registry.Register in main.go. Explain this is the open/closed principle in action.",
+      "status": "pending",
+      "dependencies": [
+        "T21"
+      ],
+      "attempts": 0,
+      "max_attempts": 3,
+      "blocked": false
+    }
+  ]
+}
