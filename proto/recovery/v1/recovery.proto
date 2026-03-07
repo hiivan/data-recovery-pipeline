@@ -1,0 +1,80 @@
+// Protocol Buffers (protobuf) is a language-neutral, platform-neutral mechanism
+// for serialising structured data, developed by Google. Unlike JSON or XML, protobuf
+// encodes data in a compact binary format, making it significantly faster to
+// serialise/deserialise and smaller to transmit over the network.
+//
+// Why use protobuf for service contracts?
+//   1. Language-agnostic: the .proto schema is the single source of truth. Code for
+//      Go, Python, Java, and many other languages is auto-generated from it, so all
+//      clients and servers share an identical type system with no manual translation.
+//   2. Versioned: field numbers (e.g., `= 1`, `= 2`) are stable identifiers in the
+//      binary encoding. Adding new fields with new numbers is backward-compatible,
+//      which allows services to evolve without breaking existing clients.
+//   3. Efficient serialisation: the binary encoding is typically 3–10x smaller than
+//      equivalent JSON and 5–100x faster to parse, which matters for high-throughput
+//      microservice communication.
+//   4. Contract-first design: defining the API in a .proto file before writing any
+//      implementation forces explicit thinking about the interface, reducing
+//      mismatches between client and server teams.
+
+syntax = "proto3";
+package recovery.v1;
+option go_package = "github.com/ivanang/data-recovery-pipeline/api/grpc/pb";
+
+import "google/protobuf/timestamp.proto";
+
+// RecoveryService is the main gRPC service for the data-recovery pipeline.
+// It exposes three operations: running the full repair pipeline, listing
+// available repair algorithms, and checking server health.
+service RecoveryService {
+    rpc RunPipeline(RunPipelineRequest) returns (RunPipelineResponse);
+    rpc ListAlgorithms(ListAlgorithmsRequest) returns (ListAlgorithmsResponse);
+    rpc GetHealth(HealthRequest) returns (HealthResponse);
+}
+
+// RunPipelineRequest carries all parameters needed to execute one full
+// data-recovery run against a specific InfluxDB measurement.
+message RunPipelineRequest {
+    string bucket = 1;
+    string measurement = 2;
+    google.protobuf.Timestamp start_time = 3;
+    google.protobuf.Timestamp end_time = 4;
+    int64 expected_interval_seconds = 5;
+    string algorithm_name = 6;
+    double z_score_threshold = 7;
+}
+
+// RunPipelineResponse summarises the outcome of a pipeline run, including
+// counts of detected gaps, the patched series length, and computed risk metrics.
+message RunPipelineResponse {
+    int32 original_point_count = 1;
+    int32 gap_count = 2;           // combined total of all DataPoints with IsGap=true after both DetectGaps and DetectAnomalies have run
+    int32 patched_point_count = 3;
+    double var_95 = 4;
+    repeated MetricPoint volatility_series = 5;
+}
+
+// MetricPoint represents a single timestamped metric value, used for returning
+// the rolling volatility series.
+message MetricPoint {
+    google.protobuf.Timestamp timestamp = 1;
+    double value = 2;
+}
+
+// ListAlgorithmsRequest is intentionally empty — no parameters are needed to
+// enumerate the registered repair algorithms.
+message ListAlgorithmsRequest {}
+
+// ListAlgorithmsResponse returns the names of all repair algorithms that have
+// been registered with the server's repair.Registry.
+message ListAlgorithmsResponse {
+    repeated string algorithm_names = 1;
+}
+
+// HealthRequest is intentionally empty — a health check requires no input.
+message HealthRequest {}
+
+// HealthResponse reports the current operational status of the server.
+message HealthResponse {
+    string status = 1;
+}
