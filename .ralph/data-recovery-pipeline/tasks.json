@@ -6,7 +6,7 @@
       "id": "T1",
       "title": "Create project directory structure",
       "description": "Create all required directories for the project layout:\n  cmd/server/\n  internal/fetcher/\n  internal/detector/\n  internal/repair/\n  internal/metrics/\n  internal/pipeline/\n  proto/recovery/v1/\n  api/grpc/\n  config/\n  bin/  (for build output)\n\nThe go.mod file already exists (module: github.com/ivanang/data-recovery-pipeline, Go 1.26). Do not re-initialise it. Just ensure the directory tree above is present (use empty .gitkeep files if needed to create empty dirs).",
-      "status": "in_progress",
+      "status": "completed",
       "dependencies": [],
       "attempts": 1,
       "max_attempts": 3,
@@ -16,11 +16,11 @@
       "id": "T2",
       "title": "Add all key dependencies to go.mod",
       "description": "Run `go get` to add the following dependencies so they appear in go.mod and go.sum:\n  - github.com/influxdata/influxdb-client-go/v2\n  - google.golang.org/grpc\n  - google.golang.org/protobuf\n  - github.com/joho/godotenv\n\nDo NOT use any `replace` directives. All packages must be real published packages. Run `go mod tidy` afterwards to clean up.",
-      "status": "pending",
+      "status": "completed",
       "dependencies": [
         "T1"
       ],
-      "attempts": 0,
+      "attempts": 1,
       "max_attempts": 3,
       "blocked": false
     },
@@ -28,11 +28,11 @@
       "id": "T3",
       "title": "Create config package",
       "description": "Create `config/config.go` with:\n  - Package doc comment: explain this package centralises all runtime configuration and why environment variables are preferred over hard-coded values.\n  - A `Config` struct with fields: InfluxURL (string), InfluxToken (string), InfluxOrg (string), GRPCPort (int) each annotated with an inline comment showing the env var name and default value.\n  - A `Load() (*Config, error)` function that reads values from environment variables using os.Getenv, falling back to the listed defaults. Optionally loads a .env file via github.com/joho/godotenv if present (use godotenv.Load and ignore file-not-found errors).\n  - A `// NOTE:` comment in Load() explaining why defaults are hardcoded rather than requiring the operator to set every variable (developer ergonomics, local dev ease).",
-      "status": "pending",
+      "status": "completed",
       "dependencies": [
         "T2"
       ],
-      "attempts": 0,
+      "attempts": 1,
       "max_attempts": 3,
       "blocked": false
     },
@@ -40,11 +40,11 @@
       "id": "T4",
       "title": "Write proto/recovery/v1/recovery.proto",
       "description": "Create `proto/recovery/v1/recovery.proto` with exactly the schema from the spec:\n\nsyntax = \"proto3\";\npackage recovery.v1;\noption go_package = \"github.com/ivanang/data-recovery-pipeline/api/grpc/pb\";\n\nImport google/protobuf/timestamp.proto.\n\nDefine service RecoveryService with three RPCs:\n  - RunPipeline(RunPipelineRequest) returns (RunPipelineResponse)\n  - ListAlgorithms(ListAlgorithmsRequest) returns (ListAlgorithmsResponse)\n  - GetHealth(HealthRequest) returns (HealthResponse)\n\nMessage definitions (field numbers as in spec):\n  RunPipelineRequest: bucket(1), measurement(2), start_time(3), end_time(4), expected_interval_seconds(5), algorithm_name(6), z_score_threshold(7)\n  RunPipelineResponse: original_point_count(1), gap_count(2), patched_point_count(3), var_95(4), volatility_series(5 repeated MetricPoint)\n  MetricPoint: timestamp(1), value(2)\n  ListAlgorithmsRequest: empty\n  ListAlgorithmsResponse: algorithm_names(1 repeated string)\n  HealthRequest: empty\n  HealthResponse: status(1)\n\nAdd a comment block at the top of the file explaining what Protocol Buffers are and why they are used for service contracts (language-agnostic, versioned, efficient serialisation).",
-      "status": "pending",
+      "status": "completed",
       "dependencies": [
         "T1"
       ],
-      "attempts": 0,
+      "attempts": 1,
       "max_attempts": 3,
       "blocked": false
     },
@@ -52,11 +52,11 @@
       "id": "T5",
       "title": "Create Makefile with proto generation target",
       "description": "Create `Makefile` with the following targets:\n  - `proto`: runs protoc to generate Go files from proto/recovery/v1/recovery.proto into api/grpc/pb/. Command: protoc --go_out=. --go_opt=paths=source_relative --go-grpc_out=. --go-grpc_opt=paths=source_relative proto/recovery/v1/recovery.proto\n  - `build`: compiles the server binary: go build -o bin/server ./cmd/server\n  - `test`: go test ./... -race\n  - `run`: $(MAKE) build && ./bin/server\n\nAdd a comment above each target briefly explaining what it does. Also create the `api/grpc/pb/` directory (with a .gitkeep) so protoc has a destination.\n\nThen run `make proto` to generate the actual .pb.go and _grpc.pb.go files and commit them to the repo (i.e., do not .gitignore them). If protoc is not installed, add a clear error message in the Makefile and document this in a TODO comment.",
-      "status": "pending",
+      "status": "completed",
       "dependencies": [
         "T4"
       ],
-      "attempts": 0,
+      "attempts": 1,
       "max_attempts": 3,
       "blocked": false
     },
@@ -64,11 +64,11 @@
       "id": "T6",
       "title": "Create fetcher package with DataPoint and Fetcher interface",
       "description": "Create `internal/fetcher/fetcher.go` with:\n\n1. Package doc comment at the top: explain Layer 1's role (fetching raw time-series data from InfluxDB) and how it fits into the overall pipeline architecture.\n\n2. The central DataPoint struct:\n```go\ntype DataPoint struct {\n    Timestamp time.Time\n    Value     float64\n    Tags      map[string]string  // e.g., {\"asset\": \"BTC\", \"metric\": \"price\"}\n    IsGap     bool               // set true by detector when value is missing\n}\n```\nAdd a Go doc comment explaining each field.\n\n3. The Fetcher interface:\n```go\ntype Fetcher interface {\n    Fetch(ctx context.Context, bucket, measurement string, start, end time.Time) ([]DataPoint, error)\n}\n```\nAdd a `// NOTE:` comment explaining why an interface is used here (testability \u2014 MockFetcher can satisfy it without a live DB; swappability \u2014 a different time-series DB could be plugged in later).",
-      "status": "pending",
+      "status": "completed",
       "dependencies": [
         "T2"
       ],
-      "attempts": 0,
+      "attempts": 1,
       "max_attempts": 3,
       "blocked": false
     },
@@ -76,11 +76,11 @@
       "id": "T7",
       "title": "Implement InfluxFetcher in fetcher package",
       "description": "Add to `internal/fetcher/fetcher.go` (same file as T6):\n\n1. An `InfluxFetcher` struct that holds an influxdb2 client and config fields (URL, Token, Org). Add a constructor `NewInfluxFetcher(url, token, org string) *InfluxFetcher`.\n\n2. Implement the `Fetch` method on `InfluxFetcher` using the InfluxDB Go client (github.com/influxdata/influxdb-client-go/v2). Build a Flux query to select the measurement within [start, end]. Parse the query results into []DataPoint. Add inline comments explaining each step of the Flux query construction.\n\n3. Implement `FetchStream(ctx context.Context, bucket, measurement string, start, end time.Time) (<-chan DataPoint, <-chan error)`. Launch a background goroutine that streams results row-by-row and sends them to the data channel. On any error, send the error to the error channel and close both channels. Add a `// NOTE:` comment explaining why a separate error channel is used (makes errors explicit and testable; closing silently would hide problems from the caller). Add a `// TODO: internship-exercise \u2014 implement write-back to InfluxDB after repair` comment.",
-      "status": "pending",
+      "status": "in_progress",
       "dependencies": [
         "T6"
       ],
-      "attempts": 0,
+      "attempts": 1,
       "max_attempts": 3,
       "blocked": false
     },
